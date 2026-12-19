@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm run coverage
+
+      - name: Verify dist
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date; run 'npm run build' and commit the result"
+            exit 1
+          fi
+
+  self-test:
+    name: Self-test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate Throwaway Key
+        id: key
+        env:
+          PASSPHRASE: self-test
+        run: |
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          gpg --batch --pinentry-mode loopback --passphrase "$PASSPHRASE" --quick-gen-key 'Self Test <self-test@example.com>' ed25519 sign never
+          {
+            echo 'armored<<EOF_KEY'
+            gpg --batch --pinentry-mode loopback --passphrase "$PASSPHRASE" --armor --export-secret-keys
+            echo 'EOF_KEY'
+          } >> "$GITHUB_OUTPUT"
+          gpgconf --kill gpg-agent
+          rm -rf "$GNUPGHOME"
+
+      - name: Import Key
+        id: gpg
+        uses: ./
+        with:
+          gpg-private-key: ${{ steps.key.outputs.armored }}
+          gpg-passphrase: self-test
+
+      - name: Sign Without a Passphrase
+        env:
+          FINGERPRINT: ${{ steps.gpg.outputs.key-fingerprint }}
+          EMAIL: ${{ steps.gpg.outputs.key-email }}
+          HOME_DIR: ${{ steps.gpg.outputs.gpg-home }}
+        run: |
+          test "$EMAIL" = self-test@example.com
+          test "$GNUPGHOME" = "$HOME_DIR"
+          echo data | gpg --batch --pinentry-mode error --local-user "$FINGERPRINT" --armor --detach-sign

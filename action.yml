@@ -1,0 +1,32 @@
+name: Import GPG Key
+description: Import a GPG private key into a private keyring and unlock it for non-interactive signing.
+author: CruxStack
+branding:
+  icon: lock
+  color: blue
+
+inputs:
+  gpg-private-key:
+    description: ASCII-armored private key, or its base64 encoding.
+    required: true
+  gpg-passphrase:
+    description: Passphrase of the private key.
+  gpg-home:
+    description: Absolute path of the GnuPG home directory. Defaults to a new private directory under `RUNNER_TEMP`.
+
+outputs:
+  key-fingerprint:
+    description: Fingerprint of the primary key.
+  key-id:
+    description: Long key ID of the primary key.
+  key-name:
+    description: Name from the primary user ID.
+  key-email:
+    description: Email from the primary user ID.
+  gpg-home:
+    description: GnuPG home directory, also exported as `GNUPGHOME`.
+
+runs:
+  using: node24
+  main: dist/main.js
+  post: dist/post.js

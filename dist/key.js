@@ -1,0 +1,67 @@
+// Private key decoding and `gpg --with-colons` parsing.
+const ARMORED_PRIVATE = /-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]+?-----END PGP PRIVATE KEY BLOCK-----/;
+const ARMORED_PUBLIC = /-----BEGIN PGP PUBLIC KEY BLOCK-----/;
+const SECRET_KEY_TAG = 5;
+/** OpenPGP packet tag of the first byte, for both header formats. */
+function packetTag(first) {
+    if (!(first & 0x80))
+        return undefined;
+    return first & 0x40 ? first & 0x3f : (first >> 2) & 0x0f;
+}
+function armored(text) {
+    if (ARMORED_PUBLIC.test(text) && !ARMORED_PRIVATE.test(text)) {
+        throw new Error("gpg-private-key is a public key; export it with 'gpg --export-secret-keys --armor'");
+    }
+    return ARMORED_PRIVATE.exec(text.replaceAll('\r\n', '\n'))?.[0].concat('\n');
+}
+/** Accepts an ASCII-armored private key, or the base64 encoding of an armored or binary one. */
+export function decodeKey(text) {
+    const direct = armored(text);
+    if (direct)
+        return direct;
+    const compact = text.replace(/\s+/g, '');
+    if (/^[A-Za-z0-9+/]+={0,2}$/.test(compact)) {
+        const bytes = Buffer.from(compact, 'base64');
+        const decoded = armored(bytes.toString('utf8'));
+        if (decoded)
+            return decoded;
+        if (bytes.length > 1 && packetTag(bytes[0]) === SECRET_KEY_TAG)
+            return new Uint8Array(bytes);
+    }
+    throw new Error('gpg-private-key must be an ASCII-armored private key or its base64 encoding');
+}
+/** Reverses the `\\xNN` escaping gpg applies to colons and control characters in colon listings. */
+const unescape = (field) => field.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+export function parseSecretKeys(colons) {
+    const keys = [];
+    let current;
+    let record = '';
+    for (const line of colons.split(/\r?\n/)) {
+        const f = line.split(':');
+        const type = f[0] ?? '';
+        if (type === 'sec') {
+            current = { fingerprint: '', keyId: f[4] ?? '', userIds: [], keygrips: [], canSign: (f[11] ?? '').includes('S') };
+            keys.push(current);
+        }
+        if (!current)
+            continue;
+        if (type === 'sec' || type === 'ssb')
+            record = type;
+        else if (type === 'fpr' && record === 'sec' && !current.fingerprint)
+            current.fingerprint = f[9] ?? '';
+        else if (type === 'grp' && f[9])
+            current.keygrips.push(f[9]);
+        else if (type === 'uid' && f[9])
+            current.userIds.push(unescape(f[9]));
+    }
+    return keys;
+}
+/** Splits `Name (Comment) <email>` into its name and email. */
+export function parseUserId(userId) {
+    const email = /<([^<>]*)>\s*$/.exec(userId)?.[1] ?? '';
+    const name = userId
+        .replace(/<[^<>]*>\s*$/, '')
+        .replace(/\([^()]*\)\s*$/, '')
+        .trim();
+    return { name, email };
+}
