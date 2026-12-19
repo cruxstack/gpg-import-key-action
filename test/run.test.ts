@@ -27,12 +27,17 @@ function recorder() {
   return { log, lines };
 }
 
-/** Environment of the gpg-agent serving a home, as the OS reports it. */
-function agentEnvironment(home: string): string {
+/** Environment of the gpg-agent serving a home, or undefined where the agent hides it. */
+function agentEnvironment(home: string): string | undefined {
   const pid = execFileSync('pgrep', ['-f', `gpg-agent --homedir ${home}`], { encoding: 'utf8' }).trim().split('\n')[0]!;
-  return process.platform === 'linux'
-    ? readFileSync(`/proc/${pid}/environ`, 'utf8').replaceAll('\0', '\n')
-    : execFileSync('ps', ['-wwE', '-p', pid, '-o', 'command='], { encoding: 'utf8' });
+  if (process.platform !== 'linux') return execFileSync('ps', ['-wwE', '-p', pid, '-o', 'command='], { encoding: 'utf8' });
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8').replaceAll('\0', '\n');
+  } catch (error) {
+    // gpg-agent makes itself non-dumpable on Linux, which also hides its environment.
+    if ((error as NodeJS.ErrnoException).code === 'EACCES') return undefined;
+    throw error;
+  }
 }
 
 describe('run', () => {
@@ -90,8 +95,10 @@ describe('run', () => {
     assert.match(signature, /BEGIN PGP SIGNATURE/);
 
     const agentEnv = agentEnvironment(home.path);
-    assert.match(agentEnv, /GNUPGHOME=/);
-    assert.doesNotMatch(agentEnv, /leak-check-value|INPUT_/);
+    if (agentEnv !== undefined) {
+      assert.match(agentEnv, /GNUPGHOME=/);
+      assert.doesNotMatch(agentEnv, /leak-check-value|INPUT_/);
+    }
   });
 
   it('accepts a base64-encoded key', async () => {
