@@ -43,7 +43,8 @@ export function createKey({ passphrase = '', userId = 'Test User (ci) <test@exam
   const home = tempDir('gk-');
   try {
     // An expired key is made in the past with a one-day lifetime.
-    const auth = ['--pinentry-mode', 'loopback', '--passphrase', passphrase, ...(expired ? ['--faked-system-time', '20200101T000000!'] : [])];
+    // --utf8-strings: under LC_ALL=C, GnuPG 2.4 would read the user ID as Latin-1.
+    const auth = ['--utf8-strings', '--pinentry-mode', 'loopback', '--passphrase', passphrase, ...(expired ? ['--faked-system-time', '20200101T000000!'] : [])];
     gpgIn(home, [...auth, '--quick-gen-key', userId, 'ed25519', usage, expired ? '1d' : 'never']);
     const fingerprint = /^fpr:+([0-9A-F]{40,64}):/m.exec(gpgIn(home, ['--with-colons', '--list-secret-keys']))![1]!;
     gpgIn(home, [...auth, '--quick-add-key', fingerprint, 'cv25519', 'encr', 'never']);
