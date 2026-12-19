@@ -38,6 +38,7 @@ describe('parseSecretKeys', () => {
     'grp:::::::::GRIP1:',
     'uid:u::::1700000000::HASH::Jane Doe (ci\\x3a test) <jane@example.com>::::::::::0:',
     'uid:u::::1700000000::HASH::Zoë Ünal\\x0a <second@example.com>::::::::::0:',
+    'uid:u::::1700000000::HASH::Jos\\xc3\\xa9 M\\xc3\\xbcller <jose@example.com>::::::::::0:',
     'ssb:u:255:18:EEEEFFFF00001111:1700000000::::::e:::+:::cv25519::',
     'fpr:::::::::FEDCBA9876543210FEDCBA9876543210FEDCBA98:',
     'grp:::::::::GRIP2:',
@@ -52,7 +53,7 @@ describe('parseSecretKeys', () => {
       {
         fingerprint: '0123456789ABCDEF0123456789ABCDEF01234567',
         keyId: 'AAAABBBBCCCCDDDD',
-        userIds: ['Jane Doe (ci: test) <jane@example.com>', 'Zoë Ünal\n <second@example.com>'],
+        userIds: ['Jane Doe (ci: test) <jane@example.com>', 'Zoë Ünal\n <second@example.com>', 'José Müller <jose@example.com>'],
         keygrips: ['GRIP1', 'GRIP2'],
         canSign: true,
       },

@@ -41,8 +41,20 @@ export interface SecretKey {
   canSign: boolean;
 }
 
-/** Reverses the `\\xNN` escaping gpg applies to colons and control characters in colon listings. */
-const unescape = (field: string): string => field.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+/**
+ * Reverses gpg's `\xNN` escaping in colon listings. GnuPG 2.4 escapes each non-ASCII byte and 2.5
+ * prints raw UTF-8, so escapes become bytes and the result is decoded as UTF-8.
+ */
+function unescape(field: string): string {
+  const parts: Buffer[] = [];
+  let last = 0;
+  for (const m of field.matchAll(/\\x([0-9a-fA-F]{2})/g)) {
+    parts.push(Buffer.from(field.slice(last, m.index), 'utf8'), Buffer.from([parseInt(m[1]!, 16)]));
+    last = m.index + m[0].length;
+  }
+  parts.push(Buffer.from(field.slice(last), 'utf8'));
+  return Buffer.concat(parts).toString('utf8');
+}
 
 export function parseSecretKeys(colons: string): SecretKey[] {
   const keys: SecretKey[] = [];
